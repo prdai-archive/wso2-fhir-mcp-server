@@ -145,6 +145,44 @@ class OAuthToken(BaseModel):
         return IDToken.model_validate(payload)
 
 
+def scope_matches(granted_scope: str, required_scope: str) -> bool:
+    """
+    Check whether a single granted scope authorises the required scope.
+
+    Matching is SMART-on-FHIR aware: the scope is compared segment-by-segment
+    after splitting on both ``/`` and ``.`` separators, and a ``*`` segment on
+    either side is treated as a wildcard.
+
+    Examples:
+        scope_matches("user/Patient.read", "user/Patient.read") -> True
+        scope_matches("user/*.read", "user/Patient.read")       -> True
+        scope_matches("user/*.*", "user/Patient.write")         -> True
+        scope_matches("user/Patient.write", "user/Patient.read")-> False
+    """
+    if granted_scope == required_scope:
+        return True
+    granted_parts = granted_scope.replace("/", ".").split(".")
+    required_parts = required_scope.replace("/", ".").split(".")
+    if len(granted_parts) != len(required_parts):
+        return False
+    return all(g == r or g == "*" or r == "*" for g, r in zip(granted_parts, required_parts))
+
+
+def has_scope(required_scope: str, granted_scopes: list[str] | str | None) -> bool:
+    """
+    Return True if any of the granted scopes authorises the required scope.
+
+    Args:
+        required_scope: The scope required to perform an action (e.g. ``user/Patient.read``).
+        granted_scopes: The scopes held by the token, as a list or a space-separated string.
+    """
+    if isinstance(granted_scopes, str):
+        granted_scopes = [s.strip() for s in granted_scopes.split(" ") if s.strip()]
+    if not granted_scopes:
+        return False
+    return any(scope_matches(granted, required_scope) for granted in granted_scopes)
+
+
 class AuthorizationCode(BaseModel):
     code: str
     scopes: list[str]
